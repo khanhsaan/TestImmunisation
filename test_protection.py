@@ -1,93 +1,58 @@
-# test_protection.py
-import cv2
+# test_identity_protection.py
 import face_recognition
 import numpy as np
-from deepface import DeepFace
+import os
 import sys
 
-def test_face_detection(image_path):
-    """Test with multiple face detection models"""
-    print(f"\n{'='*50}")
-    print(f"Testing: {image_path}")
-    print(f"{'='*50}\n")
+def test_identity_cloaking(original_path, protected_path):
+    """Test if protected image has different face embeddings"""
     
-    # Load image
-    img = face_recognition.load_image_file(image_path)
+    # Expand home directory paths
+    original_path = os.path.expanduser(original_path)
+    protected_path = os.path.expanduser(protected_path)
     
-    # Test 1: face_recognition library (HOG + dlib)
-    print("1. Face Recognition Library (dlib):")
-    faces_hog = face_recognition.face_locations(img, model="hog")
-    faces_cnn = face_recognition.face_locations(img, model="cnn")
-    print(f"   - HOG detected: {len(faces_hog)} face(s)")
-    print(f"   - CNN detected: {len(faces_cnn)} face(s)")
+    # Load both images
+    original = face_recognition.load_image_file(original_path)
+    protected = face_recognition.load_image_file(protected_path)
     
-    # Test 2: Face encodings (128-dimensional face embeddings)
-    encodings = face_recognition.face_encodings(img)
-    print(f"   - Face encodings extracted: {len(encodings)}")
+    # Extract face encodings (128-dimensional identity vectors)
+    orig_encoding = face_recognition.face_encodings(original)[0]
+    prot_encoding = face_recognition.face_encodings(protected)[0]
     
-    # Test 3: OpenCV Haar Cascade
-    print("\n2. OpenCV Haar Cascade:")
-    gray = cv2.cvtColor(cv2.imread(image_path), cv2.COLOR_BGR2GRAY)
-    face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + 'haarcascade_frontalface_default.xml')
-    faces_haar = face_cascade.detectMultiScale(gray, 1.1, 4)
-    print(f"   - Detected: {len(faces_haar)} face(s)")
+    # Calculate distance between identities
+    # 0.0 = identical, >0.6 = different people
+    distance = face_recognition.face_distance([orig_encoding], prot_encoding)[0]
     
-    # Test 4: DeepFace (multiple backends)
-    print("\n3. DeepFace Analysis:")
-    try:
-        faces = DeepFace.extract_faces(image_path, detector_backend='opencv')
-        print(f"   - OpenCV backend: {len(faces)} face(s)")
-    except Exception as e:
-        print(f"   - OpenCV backend: Failed ({str(e)[:50]})")
+    print(f"Identity Distance: {distance:.4f}")
+    print(f"Threshold: 0.6 (>0.6 = different identity)")
     
-    try:
-        faces = DeepFace.extract_faces(image_path, detector_backend='retinaface')
-        print(f"   - RetinaFace backend: {len(faces)} face(s)")
-    except Exception as e:
-        print(f"   - RetinaFace backend: Failed ({str(e)[:50]})")
+    if distance > 0.6:
+        print("✅ SUCCESS: AI sees different identity!")
+        print("   Deepfake models would learn wrong features")
+    elif distance > 0.4:
+        print("⚠️  PARTIAL: Some identity shift detected")
+        print("   May provide some protection")
+    else:
+        print("❌ FAILED: AI still sees same identity")
+        print("   No protection against deepfakes")
     
-    # Test 5: Facial attributes
-    print("\n4. Facial Attribute Analysis:")
-    try:
-        analysis = DeepFace.analyze(image_path, actions=['age', 'gender', 'emotion'], enforce_detection=False)
-        if isinstance(analysis, list):
-            analysis = analysis[0]
-        print(f"   - Age: {analysis.get('age', 'N/A')}")
-        print(f"   - Gender: {analysis.get('dominant_gender', 'N/A')}")
-        print(f"   - Emotion: {analysis.get('dominant_emotion', 'N/A')}")
-    except Exception as e:
-        print(f"   - Failed: {str(e)[:50]}")
-
-def compare_images(original_path, protected_path):
-    """Compare detection results between original and protected"""
-    print("\n" + "="*50)
-    print("COMPARISON TEST")
-    print("="*50)
+    # Visual quality
+    import cv2
+    orig_img = cv2.imread(original_path)
+    prot_img = cv2.imread(protected_path)
+    psnr = cv2.PSNR(orig_img, prot_img)
     
-    test_face_detection(original_path)
-    test_face_detection(protected_path)
+    print(f"\nVisual Quality: {psnr:.2f} dB")
+    if psnr > 40:
+        print("✅ Imperceptible to humans")
     
-    # Visual similarity
-    original = cv2.imread(original_path)
-    protected = cv2.imread(protected_path)
-    
-    # Calculate PSNR (Peak Signal-to-Noise Ratio)
-    # Higher = more similar (>40 is nearly identical to human eye)
-    psnr = cv2.PSNR(original, protected)
-    print(f"\n5. Visual Quality Metrics:")
-    print(f"   - PSNR: {psnr:.2f} dB (>40 = imperceptible)")
-    
-    # Calculate difference
-    diff = cv2.absdiff(original, protected)
-    print(f"   - Max pixel difference: {np.max(diff)}")
-    print(f"   - Mean pixel difference: {np.mean(diff):.2f}")
+    return distance
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3:
-        compare_images(sys.argv[1], sys.argv[2])
-    elif len(sys.argv) == 2:
-        test_face_detection(sys.argv[1])
-    else:
-        print("Usage:")
-        print("  Test single image: python test_protection.py <image>")
-        print("  Compare two images: python test_protection.py <original> <protected>")
+    if len(sys.argv) != 3:
+        print("Usage: python test_protection.py <original_image> <protected_image>")
+        sys.exit(1)
+    
+    original_path = sys.argv[1]
+    protected_path = sys.argv[2]
+    test_identity_cloaking(original_path, protected_path)
